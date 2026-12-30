@@ -1,0 +1,56 @@
+video{width:100%;display:block;aspect-ratio:16/9;background:#19362a;border-radius:1rem}
+:root{color-scheme:light;--text:#142c23;--muted:#42584e;--canvas:#f5f7f0;--accent:#d1f969;--edge:#d8e2d7;--white:#fff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--canvas);color:var(--text);font:16px/1.6 "Segoe UI",sans-serif}
+a{color:inherit;text-underline-offset:.2em}
+a:focus-visible,button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid #477d20;outline-offset:4px}
+.skip{position:absolute;left:1rem;top:.5rem;transform:translateY(-180%);padding:.5rem;background:var(--white);z-index:2}
+.skip:focus{transform:none}
+.wrap{width:min(1120px,calc(100% - 2.5rem));margin-inline:auto}
+nav,footer,.row{display:flex;flex-wrap:wrap;gap:.85rem 1.5rem;align-items:center}
+nav{padding:1.2rem 0}
+nav .brand{margin-right:auto;font-size:1.2rem;font-weight:750;text-decoration:none}
+.hero{background:#19362a;color:var(--white);padding:clamp(1.3rem,4vw,3.8rem);min-width:0;border-radius:1.6rem;display:grid;grid-template-columns:1.05fr 1fr;gap:clamp(1.2rem,4vw,2.4rem);align-items:center}
+.hero p,.hero figcaption{color:#d7e5dc}
+h1,h2,h3{line-height:1.12;letter-spacing:-.035em;margin:0 0 .85rem}
+h1{font-size:clamp(2.15rem,5.25vw,4.4rem);max-width:16ch}
+h2{font-size:clamp(1.45rem,2.8vw,2.15rem)}
+h3{font-size:1.25rem}
+p{margin:.65rem 0 1rem}
+.hero figure{margin:0;min-width:0}
+.hero img{display:block;width:100%;height:auto;border-radius:.65rem;border:1px solid #547060}
+.hero figcaption{margin-top:.55rem;font-size:.88rem}
+.button,button{display:inline-flex;justify-content:center;align-items:center;min-height:44px;background:var(--accent);border:1px solid #819f33;color:#162709;padding:.52rem .9rem;border-radius:.66rem;font:inherit;font-weight:650;text-align:center;text-decoration:none;cursor:pointer}
+.hero .button{border-color:transparent}
+.hero :focus-visible{outline-color:var(--white)}
+.panel{padding:clamp(1.05rem,3vw,1.8rem);border:1px solid var(--edge);background:var(--white);border-radius:1rem;min-width:0}
+.section{margin:clamp(1.65rem,5vw,3.5rem) 0}
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.9rem}
+.cards p,.hint,.muted{color:var(--muted)}
+table{width:100%;border-collapse:collapse;text-align:left}
+th,td{padding:.65rem .15rem;border-bottom:1px solid var(--edge);vertical-align:top}
+th:first-child{width:34%;padding-right:.55rem}
+summary{cursor:pointer;padding:.7rem 0;font-weight:700}
+details{border-bottom:1px solid var(--edge)}
+footer{padding:1.3rem 0 2rem;border-top:1px solid var(--edge)}
+.account{max-width:48rem;padding:1.4rem 0 3rem}
+.account h1{font-size:clamp(2rem,5vw,3rem);max-width:none}
+.account section{margin:1rem 0}
+form{margin:.75rem 0}
+.stack,label:not(.inline){display:grid;gap:.4rem;max-width:30rem}
+.stack{gap:.9rem}
+.inline{display:block;margin-bottom:.6rem}
+input:not([type=hidden],[type=checkbox]){min-width:0;padding:.6rem .7rem;border:1px solid #859e8c;border-radius:.5rem;background:var(--white);color:inherit;font:inherit}
+@media(max-width:740px){.hero,.cards{grid-template-columns:1fr}.wrap{width:calc(100% - 1.5rem)}nav{column-gap:1rem}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important}}
+.kicker{display:inline-block;font-size:.78rem;font-weight:750;letter-spacing:.13em;text-transform:uppercase;margin-bottom:1.2rem}
+.hero .kicker,.hero em{color:var(--accent);font-style:normal}
+.hero .fine{font-size:.88rem;margin-bottom:0}
+.hero{background:radial-gradient(ellipse at 98% 90%,#32624b,transparent 58%),#142c23}
+.hero h1{font-size:clamp(2rem,4.6vw,4rem);line-height:1.04;letter-spacing:-.05em}
+.hero figure img{box-shadow:0 12px 35px #06180f55}
+.hero .row{margin-top:1.5rem}
+.brand:before{content:"";display:inline-block;background:url(ClippingStudio.ico) center/cover;width:1.65rem;height:1.65rem;vertical-align:middle;margin-right:.55rem}
+.account,.account button,.account input{min-width:0;overflow-wrap:anywhere}
+.account article{margin-top:1rem}
+@media(max-width:440px){nav .brand{width:100%}.hero .row{gap:.65rem}.hero .button{width:100%}}
