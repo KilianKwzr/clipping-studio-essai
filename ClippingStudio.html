@@ -35,6 +35,7 @@ dialog:has(#canvas) .stack{gap:10px}#canvas{max-height:65dvh}#renderMsg{min-heig
 @media(max-width:760px){dialog:has(#canvas) .split{grid-template-columns:1fr}#canvas{max-height:43dvh}.line{gap:8px}.taskline>.grow{flex-basis:60%}.brand{font-size:15px}.hero p{font-size:14px}nav{scrollbar-width:thin}.bottom button:first-of-type{background:#2c4436}.calendar{scroll-snap-type:x proximity}.day{scroll-snap-align:start}.kpis b{font-size:20px}.tag{white-space:normal}.grid>.card{overflow:hidden}.table{max-width:100%}td,th{min-width:105px}header{justify-content:space-between}#crumb+.grow{display:none}.line .grow{min-width:104px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 @media(max-width:760px){header{height:auto;min-height:61px;flex-wrap:wrap;padding-block:9px}#crumb{display:block;width:100%;font-size:12px}.stack{min-width:0}button,.btn{white-space:normal}dialog .table{max-width:100%;min-width:0}dialog{overflow-wrap:anywhere}}
+.arrive{margin:22px 0}.arrive h2{max-width:23em}.arrive .row a{background:#fff;color:#152e23}.guideDemo{padding:16px 21px;border-radius:20px;display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;background:#e8f4cd;border:1px solid #d5e7ae;margin:15px 0}.guideDemo p{margin:4px 0 0;max-width:65ch}.guideDemo .primary{background:#17372c;color:white}.card[data-language][hidden]{display:none}#privees{scroll-margin-top:96px}.hero.arrive .row{margin-top:16px}.section .over{font-size:.84rem;letter-spacing:.07em;color:#435749}article[data-language] small{line-height:1.55}.hero.arrive{background:#16372b;color:#fff}.hero.arrive p{color:#e5f1e7}
 </style></head>
 <body><a href="#main" class="skip">Accéder au contenu</a>
 <div class="shell"><aside><div class="brand"><svg viewBox="0 0 40 40" width="38" height="38"><rect width="40" height="40" rx="12" fill="#d2ff54"/><path d="M9 10h10l-5 20H4zm13 0 14 10-19 10z" fill="#171c17"/></svg><div>Clipping <b>Studio</b></div></div><nav></nav><div class="bottom"><small id="env"></small><button data-do="space">Changer d’espace</button><button data-do="help">Mode d’emploi</button></div></aside>
@@ -258,7 +259,7 @@ function validateWorkspace(b){
 }
 function validTime(t){return /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(t)&&!t.startsWith('02:')}
 
-if(typeof module!=='undefined')module.exports={Core:workspaceCore,validateWorkspace};</script><script>'use strict';
+if(typeof module!=='undefined')module.exports={Core:workspaceCore,validateWorkspace,safeurl};</script><script>'use strict';
 const WorkspaceData = (() => {
   const keys = {
     agencies: 'id externalRef name url access pitch criteria',
@@ -395,7 +396,7 @@ if (typeof module !== 'undefined') module.exports = WorkspaceData;
 const Workspace = (() => {
   const id = document.querySelector('meta[name="studio-workspace"]')?.content;
   const blobs = new Map();
-  let notices = [];
+  let notices = [],available=[];
 
   async function request(action, payload = {}) {
     let response;
@@ -418,7 +419,7 @@ const Workspace = (() => {
   }
 
   return {
-    id,request,
+    id,request,campaigns:()=>available,
     get: key => blobs.get(key),
     notices: () => notices,
     async refresh(seenId) {
@@ -429,6 +430,7 @@ const Workspace = (() => {
     async open() {
       const result = await request('ouvrir');
       notices = result.notices;
+      available=result.campaigns||[];
       return result.state || {...Core.fresh(false), schema:2};
     },
     async commit(state, expected, media) {
@@ -1488,14 +1490,18 @@ const Direct=(()=>{
     if(dest.network==='YouTube')fields+=pick('Public destiné aux enfants','kids',yesno)+pick('Visibilité','visibility',{private:'Privée',unlisted:'Non répertoriée',public:'Publique'});
     else if(privacy){
       if(c.duration>privacy.seconds)throw Error('Durée excessive pour ce compte.');
-      fields+='<p class="wide">TikTok · '+esc(privacy.name)+' · commentaires, duos et collages désactivés.</p>'+
+      fields+='<p class="wide">TikTok · '+esc(privacy.name)+' · seules les interactions disponibles sont proposées.</p>'+
+        (privacy.comment?check('Autoriser les commentaires','comment'):'')+
+        (privacy.duet?check('Autoriser les duos','duet'):'')+
+        (privacy.stitch?check('Autoriser les collages','stitch'):'')+
         pick('Visibilité','visibility',Object.fromEntries(privacy.choices.map(x=>[x,({SELF_ONLY:'Moi uniquement',MUTUAL_FOLLOW_FRIENDS:'Amis',FOLLOWER_OF_CREATOR:'Abonnés',PUBLIC_TO_EVERYONE:'Tout le monde'})[x]||x])))+
-        pick('Promotion commerciale','commercial',{none:'Aucune',own:'Ma marque',partner:'Partenariat rémunéré'})+
+        pick('Promotion commerciale','commercial',{none:'Aucune',own:'Ma marque',partner:'Partenariat rémunéré',both:'Ma marque et partenariat rémunéré'})+
+        '<p class="wide">Une promotion personnelle porte la mention « Contenu promotionnel ». Un partenariat porte la mention « Partenariat rémunéré » et ne peut pas rester privé. '+link('https://www.tiktok.com/legal/page/global/music-usage-confirmation/en','Conditions musicales')+' · '+link('https://www.tiktok.com/legal/page/global/bc-policy/en','Politique de contenu de marque')+'</p>'+
         check('J’accepte les conditions musicales de TikTok et, le cas échéant, les règles de contenu de marque.','music');
     }else fields+='<p>Diffusion selon la visibilité du compte sur le réseau.</p>';
     draft={c,dest,blob,rev:s.rev};
     box('Vérifier le départ','<h3>'+esc(c.title)+'</h3><p>'+esc(c.caption)+'</p><p>'+esc(dest.network+' · '+dest.label+' · '+dest.remote+' · '+c.when.replace('T',' ')+' Paris')+'</p>'+
-      '<video id="directVideo" controls playsinline style="width:100%;max-height:32vh"></video>'+
+      btn('Modifier le titre et la légende','edit',c.id)+'<video id="directVideo" controls playsinline style="width:100%;max-height:32vh"></video>'+
       form('scheduleDirect',input+fields+'<div class="wide">'+info('MP4 de 64 Mio maximum. Une copie chiffrée attend sur le serveur jusqu’au traitement ou à l’annulation. Le serveur doit rester disponible. Un reçu ne confirme pas la visibilité publique.')+
       check('J’ai vérifié la vidéo, la musique et les mentions. J’autorise le dépôt et la publication sur ce compte au créneau indiqué.','consent')+'</div>','Confirmer la programmation',c.id),true);
     let url;
@@ -1515,7 +1521,7 @@ const Direct=(()=>{
     const file=blob||p.video;
     if(!file?.size||file.size>67108864||await fileHash(file)!==(c.cut?c.rendered:c.media))throw Error('Sélectionne le même MP4 de 64 Mio maximum.');
     if(!draft||s.rev!==rev)throw Error('Recharge le planning.');
-    const settings={visibility:p.visibility,synthetic:p.synthetic,kids:p.kids,music:!!p.music,commercial:p.commercial,consent:true};
+    const settings={visibility:p.visibility,synthetic:p.synthetic,kids:p.kids,music:!!p.music,commercial:p.commercial,comment:!!p.comment,duet:!!p.duet,stitch:!!p.stitch,consent:true};
     const payload={clip:c.id,profile:c.profile,remote:dest.remote,revision:rev,when:c.when,settings};
     let response;
     try{response=await fetch('/espace/programmer',{method:'POST',headers:{'X-Studio-Schedule':encodeURIComponent(JSON.stringify(payload)),'X-Studio-Workspace':Workspace.id,'Content-Type':'video/mp4'},body:file})}
@@ -1524,6 +1530,55 @@ const Direct=(()=>{
     await show();
   }
   return {show,review,send};
+})();
+</script><script>'use strict';
+const Repertoire=(()=>{
+ const entries=[{"id":"virality","name":"Virality","lang":"FR","category":"Marques, cinéma, jeux vidéo","url":"https://www.virality.fr/agence","summary":"Paris · Marques, cinéma, jeux vidéo.","networks":["TikTok","Instagram","YouTube"]},{"id":"vector","name":"Vector","lang":"FR","category":"Créateurs, podcasts, marques","url":"https://vectorclips.com/","summary":"Toulouse · Créateurs, podcasts, marques.","networks":["TikTok","Instagram","YouTube"]},{"id":"naiart","name":"Naiart Clipping","lang":"FR","category":"Musique, sport, interviews","url":"https://naiart.fr/clipping","summary":"Paris · Musique, sport, interviews.","networks":["TikTok","Instagram","YouTube"]},{"id":"nothing","name":"Nothing","lang":"FR","category":"Musique, mode, jeux vidéo, cinéma","url":"https://nthg.fr/clipping/rejoindre-le-reseau/","summary":"Paris · Musique, mode, jeux vidéo, cinéma.","networks":["TikTok","Instagram","YouTube"]},{"id":"bluclip","name":"Bluclip","lang":"FR","category":"Créateurs, marques","url":"https://www.bluclip.fr/fr","summary":"Paris · Créateurs, marques.","networks":["TikTok","Instagram","YouTube"]}];
+ const publicSite='https://kiliankwzr.github.io/clipping-studio-essai/';
+ const action=(path,text)=>'<a class="btn" href="'+path+'">'+esc(text)+'</a>';
+ const online=()=>Workspace.id&&mode==='account';
+ function welcome(){
+   const agency=online()?action('/annuaire','Rejoindre une campagne'):btn('Explorer les agences','nav','agencies','primary');
+   const current=Workspace.campaigns?.()||[];
+   return title('Bienvenue dans ton studio',mode==='account'?'Compte connecté · tes fiches sont synchronisées':'Sur cet appareil · espace privé')+
+    '<div class="hero arrive"><div class="over">Pour commencer</div><h2>'+(s.campaigns.length?'Choisis un contenu à monter':'Où trouves-tu tes campagnes ?')+'</h2><p>'+(s.campaigns.length?'Tes campagnes sont dans ton espace. Vérifie le brief avant de monter un premier extrait.':'Rejoins une campagne ou retrouve celles de ton agence. Tu pourras importer une vidéo ensuite.')+'</p><div class="row">'+(s.campaigns.length?btn('Mes campagnes','nav','campaigns','primary'):agency)+(online()?action('/compte','Relier Content Rewards'):btn('J’ai déjà une campagne','firstCampaign'))+'</div></div>'+
+    (online()&&current.length?'<section class="card section"><h2>Mes campagnes Content Rewards</h2><p class="muted">Relevé de ton organisation. Les règles restent à confirmer.</p>'+current.map(c=>'<div class="line"><strong class="grow">'+esc(c.name)+'</strong>'+pill(c.status)+(c.status==='active'?btn('Préparer la fiche','useReward',c.id):'')+'</div>').join('')+'</section>':'')+
+    '<div class="grid section">'+[
+      ['01','Trouver une campagne','Sépare les agences de l’annuaire et tes contacts privés.',btn('Voir l’annuaire','nav','agencies')],
+      ['02','Choisir mes réseaux','Chaque profil doit être autorisé par son titulaire. Un nom seul ne donne aucun droit.',online()?action('/reseaux','Mes réseaux'):btn('Comprendre les accès','connections')],
+      ['03','Reprendre mon travail','Importe une sauvegarde ou un brief externe quand tu en as besoin.',btn('Retrouver mes anciens clips','reprise')+btn('Configurer manuellement','setup')]
+    ].map(([n,h,p,a])=>'<article class="card stack"><div class="over">'+n+'</div><h2>'+h+'</h2><p>'+p+'</p><div class="row">'+a+'</div></article>').join('')+'</div><div class="section">'+emptySpaceHelp()+'</div>';
+ }
+ function first(){
+   box('Retrouver une campagne','<div class="stack">'+info(online()?'Le compte peut récupérer les campagnes autorisées de ton organisation.':'Le mode local ne lit aucun compte distant. Tu peux reprendre une sauvegarde ou créer ta première fiche à partir d’un brief.')+
+   (online()?action('/compte','Mon compte et Content Rewards'):link('https://contentrewards.com/c/discover','Découvrir les campagnes Content Rewards'))+
+   btn('Restaurer une sauvegarde','reprise')+btn('Ajouter une campagne externe','setup')+'</div>')
+ }
+ function directory(){
+   return title('Annuaire public','Agences en France · sites externes. Aucune affiliation ou ouverture de campagne n’est présumée.',online()?action('/annuaire','Campagnes du studio'):link(publicSite+'agences.html','Je suis une agence'))+
+   '<div class="row section">'+['Toutes','Musique','Marques','Podcasts','Jeux vidéo','Sport'].map(x=>btn(x,'directoryFilter',x)).join('')+'<a class="btn" href="#privees">Mes agences privées ('+s.agencies.length+')</a></div>'+
+   '<div class="grid section">'+entries.map(a=>{
+    const saved=s.agencies.some(q=>q.url===a.url||q.id==='pub-'+a.id);
+    return '<article class="card stack" data-sector="'+esc(a.category.toLowerCase())+'"><div>'+pill(a.lang==='FR'?'Français':'Anglais')+'</div><h2>'+esc(a.name)+'</h2><p>'+esc(a.summary)+'</p><small>'+esc(a.networks.join(' · ')||'Réseaux à confirmer')+'</small><div class="row">'+link(a.url,'Voir le site')+(saved?pill('Dans mes agences','ok'):btn('Garder en privé','keepAgency',a.id,'tiny'))+'</div></article>';
+   }).join('')+'</div><div id="privees" class="section"></div>';
+ }
+ function filter(category){$$('[data-sector]').forEach(n=>{n.hidden=category!=='Toutes'&&!n.dataset.sector.includes(category.toLowerCase());n.style.display=n.hidden?'none':''});$$('[data-do=directoryFilter]').forEach(n=>n.setAttribute('aria-pressed',String(n.textContent===category)))}
+ async function keep(id){
+  const item=entries.find(x=>x.id===id);if(!item)return;
+  if(s.agencies.some(a=>a.url===item.url||a.id==='pub-'+id))return toast('Déjà dans tes agences.');
+  const b=clone(s);
+  b.agencies.push({id:'pub-'+id,name:item.name,url:item.url,access:'À candidater',criteria:item.summary,pitch:''});
+  await finish(b,'Fiche privée enregistrée. Aucune candidature envoyée.');
+ }
+ async function reward(id){
+  const match=online()&&Workspace.campaigns().find(x=>x.id===id&&x.status==='active');if(!match)throw Error('Actualise le relevé.');
+  const b=clone(s),agency='cr-'+match.organization,ref='cr-'+id;
+  if(!b.agencies.some(a=>a.id===agency))b.agencies.push({id:agency,name:'Content Rewards · '+match.organization,url:'https://contentrewards.com/c/discover',access:'Membre'});
+  if(!b.campaigns.some(c=>c.id===ref))b.campaigns.push({id:ref,name:match.name.slice(0,100),agency,needsReview:true,externalRef:match.id,rank:b.campaigns.length+1,rate:0,min:0,tag:'',url:'',brief:'Consulte le brief officiel et confirme les réseaux, les droits et le tarif.',networks:[],pre:true});
+  if(!s.campaigns.some(c=>c.id===ref))await finish(b,'Campagne ajoutée en brouillon.');
+  go('campaigns');await act('campaign',ref);
+ }
+ return {welcome,directory,first,keep,filter,reward};
 })();
 </script><script>'use strict';
 const $=q=>document.querySelector(q),$$=q=>[...document.querySelectorAll(q)];
@@ -1588,9 +1643,10 @@ function poster(c){
 }
 const line=c=>'<div class="line">'+poster(c)+'<div class="grow"><h3>'+esc(c.title)+'</h3><small>'+esc(account(c))+' · '+stamp(c.when)+'</small></div>'+status(c)+btn('Ouvrir','edit',c.id,'tiny')+'</div>';
 function today(){
+ if(!s.demo&&!s.clips.length)return Repertoire.welcome();
  let t=totals(s.clips),ready=s.clips.filter(c=>c.status==='Prêt'&&!issues(s,c).length).sort((a,b)=>campaign(s,a).rank-campaign(s,b).rank),upcoming=s.clips.filter(c=>c.status==='Planifié').sort((a,b)=>a.when.localeCompare(b.when)),next=ready[0],problems=s.clips.filter(c=>c.status!=='Source'&&(issues(s,c).length||c.status==='Refusé'));
  return title('Aujourd’hui',fr(date())+' · Heure de Paris',(s.demo?btn('Utiliser mes fichiers','switch','local'):!s.clips.length?btn('Retrouver mes anciens clips','reprise'):btn('Guide','help'))+btn('Voir le planning →','nav','planner','dark'))+
- emptySpaceHelp()+kpis([['Clips prêts',ready.length,s.campaigns.length+' campagnes'],['Planifiés',upcoming.length,'Uniquement dans cet espace'],['Vues',fmt(t.views),'Toutes les campagnes'],['Net opérationnel',summaryMoney(s.clips,v=>v.net),'Approuvé moins dépenses']])+
+ (s.demo?'<section class="guideDemo"><div><strong>Tu explores des exemples</strong><p>Essaie un planning de 15 clips, puis découvre les agences. Tes vrais fichiers restent dans ton espace privé.</p></div><div class="row">'+btn('Tester les 15 clips','quickPlan','','primary')+btn('Trouver une agence','nav','agencies')+'</div></section>':'')+emptySpaceHelp()+kpis([['Clips prêts',ready.length,s.campaigns.length+' campagnes'],['Planifiés',upcoming.length,'Uniquement dans cet espace'],['Vues',fmt(t.views),'Toutes les campagnes'],['Net opérationnel',summaryMoney(s.clips,v=>v.net),'Approuvé moins dépenses']])+
  '<div class="split"><div class="stack"><div class="hero"><div class="over">Prochaine étape</div><h2>'+(next?esc(campaign(s,next).name)+' · '+ready.filter(c=>c.campaign===next.campaign&&c.profile===next.profile).length+(ready.filter(c=>c.campaign===next.campaign&&c.profile===next.profile).length>1?' clips à placer':' clip à placer'):s.clips.some(c=>c.status==='Prêt')?'Des brouillons sont à vérifier':s.clips.length?'Ton lot est organisé':'Crée ton premier lot')+'</h2><p>'+(next?'Visualise les déplacements par priorité. Les créneaux verrouillés restent en place.':s.clips.some(c=>c.status==='Prêt')?'Vérifie les droits et les règles qui empêchent la planification.':s.clips.length?'Retrouve les créneaux et affine chaque clip.':'Commence par un compte de planification, une campagne, puis des fichiers vidéo. Pour reprendre tes fiches, ouvre Retrouver mes anciens clips dans Comptes & règles.')+'</p>'+(next?btn('Simuler le planning →','plan',next.id,'primary'):s.clips.some(c=>c.status==='Prêt')?btn('Voir les corrections','nav','actions','primary'):s.clips.length?btn('Ouvrir le planning','nav','planner','primary'):btn('Configurer mon espace','setup','','primary'))+'</div><section class="card"><div class="between"><h2>À venir</h2>'+pill(upcoming.length+' créneaux')+'</div>'+(upcoming.slice(0,5).map(line).join('')||empty('Aucun clip planifié.'))+'</section></div><div class="stack" style="align-content:start"><section class="card"><div class="between"><h2>À vérifier</h2>'+pill(problems.length,'warn')+'</div>'+(problems.slice(0,4).map(c=>'<div class="line"><div class="grow"><h3>'+esc(c.title)+'</h3><small>'+esc(issues(s,c).join(' · ')||'Soumission refusée')+'</small></div>'+btn('Revoir','edit',c.id,'tiny')+'</div>').join('')||'<p class="muted">Aucune anomalie locale détectée.</p>')+'</section><section class="card"><h2>Priorités</h2>'+[...s.campaigns].sort((a,b)=>a.rank-b.rank).map(a=>'<div class="line"><b>'+pill('N° '+a.rank,'ok')+'</b><div class="grow">'+esc(a.name)+'</div><small>'+s.clips.filter(c=>c.campaign===a.id).length+' clips</small></div>').join('')+btn('Gérer les campagnes','nav','campaigns','tiny')+'</section>'+quota()+'</div></div>'
 }
 function quota(){return '<section class="card stack"><div class="between"><h3>Connexions</h3>'+pill(s.demo?'Démo':connectedMode?'Pilote PC':'Hors ligne','violet')+'</div><p class="muted">YouTube en lecture seule avec le lanceur Windows. Les autres comptes restent manuels.</p>'+btn('Centre de connexions','connections','','dark')+btn('Gérer YouTube','youtube')+'</section>'}
@@ -1639,7 +1695,7 @@ function campaignBox(id){
  box('Règles de campagne',form('campaign',(a.needsReview?check('J’ai vérifié le brief, les réseaux, les droits et les pièces de la campagne','confirmed',false):'')+field('Nom','name',a.name,'text','required maxlength="100"')+field('Priorité','rank',a.rank,'number','min="1" max="999" required')+select('Agence','agency',s.agencies,a.agency,true)+field('Fin incluse, heure de Paris','end',a.end,'date')+num('Tarif pour 1 000 vues','rate',a.rate)+select('Devise','currency',['EUR','USD','GBP','CAD','CHF'],a.currency)+num('Plafond de campagne (0 = sans plafond)','cap',a.cap||0)+num('Durée minimale en secondes','min',a.min)+field('Mention exacte','tag',a.tag)+field('Lien du brief','url',a.url,'url')+'<div class="wide row">'+networks.map(n=>check(n,n,a.networks.includes(n))).join('')+'</div>'+check('Prévalidation obligatoire','pre',a.pre)+field('Délai de soumission en minutes','windowMinutes',a.windowMinutes||30,'number','min="1" max="10080" required')+check('Campagne politique rémunérée','political',a.political)+check('Contenu sensible soumis à conditions','sensitive',a.sensitive)+check('Musique à autoriser séparément','musicRequired',a.musicRequired)+area('Consignes','brief',a.brief)+area('Justificatifs, pays et conditions de paiement','proof',a.proof)+'<div class="wide">'+btn('Suggérer les règles du brief','suggest','','tiny')+'<p class="muted" id="tips"></p></div>','Enregistrer',id))
 }
 function profileBox(){box('Ajouter un compte local',form('profile',field('Nom du compte','name','','text','required maxlength="80"')+select('Réseau','network',networks)+'<div class="wide">'+info('Ce compte sert à organiser le planning local. Aucun mot de passe, jeton ou droit de publication n’est demandé.')+'</div>','Ajouter'))}
-function agencies(){return title('Agences','Ton répertoire privé. Seuls les liens que tu saisis sont ouverts à ta demande.',btn('＋ Ajouter','agency','','primary'))+'<div class="grid section">'+(s.agencies.map(a=>'<div class="card stack"><div>'+pill(a.access,a.access==='Membre'?'ok':'warn')+'</div><h2>'+esc(a.name)+'</h2><p>'+s.campaigns.filter(q=>q.agency===a.id).length+' campagne(s)</p><div class="row">'+btn('Modifier','agency',a.id,'tiny')+link(a.url,'Site / candidature')+(a.pitch?btn('Dossier','pitch',a.id,'tiny'):'')+'<small>'+esc(a.criteria)+'</small>'+'</div></div>').join('')||empty('Ajoute ta première agence.'))+'</div>'}
+function agencies(){return Repertoire.directory()+title('Mes agences privées','Ces fiches restent dans ton espace. Les enregistrer ne les publie pas dans l’annuaire.',btn('＋ Agence privée','agency','','primary')).replaceAll('h1>','h2>')+'<div class="grid section">'+(s.agencies.map(a=>'<div class="card stack"><div>'+pill(a.access,a.access==='Membre'?'ok':'warn')+'</div><h2>'+esc(a.name)+'</h2><p>'+s.campaigns.filter(q=>q.agency===a.id).length+' campagne(s)</p><div class="row">'+btn('Modifier','agency',a.id,'tiny')+link(a.url,'Site / candidature')+(a.pitch?btn('Dossier','pitch',a.id,'tiny'):'')+'<small>'+esc(a.criteria)+'</small>'+'</div></div>').join('')||empty('Ajoute ta première agence.'))+'</div>'}
 function settings(){return title('Comptes & règles','Planning local et accès YouTube facultatif en lecture seule.',btn('Ajouter un compte','profile','','primary'))+
  '<div class="split section"><section class="card stack"><h2>Comptes de planification</h2>'+table(['Réseau','Nom','Accès'],s.profiles.map(p=>[p.network,esc(p.name),btn(p.paused?'En pause':p.only?'Dédié':'Réglages','manage',p.id,'tiny')]))+'<h2>Horaires quotidiens</h2><form data-act="slots" class="stack">'+field('Heure de Paris · séparer par des virgules','times',s.slots.join(', '))+'<small>La modification vaut pour les prochains calculs. Les horaires existants sont conservés.</small><button class="dark">Enregistrer les horaires</button></form></section><div class="stack" style="align-content:start">'+quota()+'<section class="card stack"><h2>Sauvegarde</h2><p class="muted">Conserve tes exports en lieu sûr. Le JSON contient les fiches et les miniatures disponibles. Le fichier .cstudio comprend aussi les vidéos disponibles.</p>'+btn('Sauvegarder avec les vidéos','full','','dark')+btn('Exporter les fiches','backup')+(mode==='account'?'':btn('Restaurer une sauvegarde','restore'))+(!s.demo?btn('Retrouver mes anciens clips','reprise'):'')+btn('Changer d’espace','space')+(s.demo?btn('Recréer les exemples','resetDemo'):mode==='account'?'<a href="/compte">Gérer mon compte et mes données</a>':btn('Effacer mon espace local','wipe','','danger'))+'</section></div></div><section class="card section"><h2>Journal local</h2>'+s.log.slice(0,20).map(l=>'<div class="line"><small>'+stamp(l.at)+'</small>'+esc(l.what)+'</div>').join('')+'</section>'}
 function edit(id,copy=false){
@@ -1708,7 +1764,7 @@ async function mapCSV(p){
  box('Aperçu de l’import',info(pending.length+' nouvelles fiches · '+skip+' doublons · '+bad+' lignes invalides ignorées. Identité par compte, campagne, titre, légende et durée.')+table(['Titre','Statut','Durée','Vues','Gain'],pending.slice(0,12).map(c=>[esc(c.title),status(c),c.duration,c.views,money(c.gain,Core.currency(s,c))]))+'<div class="actions">'+btn('Retour','import')+(pending.length?btn('Importer les fiches','addcsv','','primary'):'')+'</div>')
 }
 function validate(b){return validateWorkspace({...b,demo:s.demo,rev:s.rev,log:clone(s.log)})}
-function assistant(){box('Assistant local',info('Tape une phrase ou utilise un raccourci. Ce mode reconnaît quelques demandes, sans IA payante. Rien ne part sur Internet.')+'<div class="row section">'+btn('Planifie 15 clips demain','ask','Planifie 15 clips demain','tiny')+btn('Combien ai-je gagné cette semaine ?','ask','gains cette semaine','tiny')+btn('Que dois-je vérifier ?','ask','vérifier','tiny')+'</div><form data-act="assistant" class="row section"><input name="request" class="grow" placeholder="Planifie 5 clips demain" required><button class="primary">Demander</button></form><div id="answer" class="section"></div>')}
+function assistant(){box('Assistant local',info('Ces raccourcis utilisent des règles locales. Pour rédiger sur le PC équipé du modèle, ouvre le raccourci « IA - Clipping Studio ». Le module IA est séparé du téléchargement gratuit.')+'<div class="row section">'+btn('Planifie 15 clips demain','ask','Planifie 15 clips demain','tiny')+btn('Combien ai-je gagné cette semaine ?','ask','gains cette semaine','tiny')+btn('Que dois-je vérifier ?','ask','vérifier','tiny')+'</div><form data-act="assistant" class="row section"><input name="request" class="grow" placeholder="Planifie 5 clips demain" required><button class="primary">Demander</button></form><div id="answer" class="section"></div>')}
 function ask(q){
  let x=q.toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu,'');
  if(/planifi|program|organis/.test(x))return planBox(null,Number(x.match(/\d+/)?.[0]||15),plus(date(),x.includes('aujourd')?0:1));
@@ -1736,6 +1792,11 @@ async function act(a,id){
  case 'google':case 'bind':case 'youtube':case 'unlink':case 'stats':return googleAction(a,id);
  case 'close':briefDraft=sourceSelection=migrationDraft=rewardDraft=undefined;return closeBox();
  case 'nav':closeBox();return go(id);
+ case 'quickPlan':return act('plan');
+ case 'directoryFilter':return Repertoire.filter(id);
+ case 'keepAgency':return Repertoire.keep(id);
+ case 'useReward':return Repertoire.reward(id);
+ case 'firstCampaign':return Repertoire.first();
  case 'setup':return setup();
  case 'space':return chooseSpace();
  case 'switch':briefDraft=draftCuts=sourceSelection=migrationDraft=migrationUndo=rewardDraft=null;if(Workspace.id&&id!=='account')return location.assign('/ClippingStudio.html?espace='+id);mode=id;if(id!=='account')localStorage.setItem(prefix+'mode',id);closeBox();return start();
