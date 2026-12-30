@@ -1283,15 +1283,30 @@ const Editor=(()=>{
   let url=URL.createObjectURL(file);
   try{
    video.src=url;await wait(video,'loadeddata');
+   // Les pistes d'un MP4 fragmenté peuvent arriver juste après loadeddata.
+   for(let i=0;i<30&&(!video.videoWidth||!video.videoHeight||!(video.duration>0));i++){
+    if(video.error)throw Error('Piste vidéo illisible.');
+    await new Promise(resolve=>setTimeout(resolve,40));
+   }
    if(!isFinite(video.duration)){let seek=wait(video,'seeked');video.currentTime=1e8;await seek;let home=wait(video,'seeked');video.currentTime=0;await home}
-   if(!isFinite(video.duration)||!video.videoWidth||!video.duration)throw Error('Durée ou image non disponible.');
+   if(!isFinite(video.duration)||!video.videoWidth||!video.videoHeight||!(video.duration>0))throw Error('Durée ou image non disponible.');
    return video
   }catch(e){URL.revokeObjectURL(url);throw e}
  }
  function release(v){v.pause();URL.revokeObjectURL(v.src);v.removeAttribute('src');v.load()}
- async function inspect(file){
+ function hasAudio(v){
+  if(!v.captureStream||v.readyState<2)return null;
+  let probe;
+  try{
+   probe=v.captureStream();
+   return probe.getVideoTracks().length?!!probe.getAudioTracks().length:null
+  }catch{return null}
+  finally{probe?.getTracks().forEach(t=>t.stop())}
+ }
+ async function inspect(file,checkTracks=false){
   let v=await loadVideo(new Blob([file],{type:file.type}));
-  try{let c=document.createElement('canvas');c.width=240;c.height=Math.max(1,Math.min(390,Math.round(240*v.videoHeight/v.videoWidth)));c.getContext('2d').drawImage(v,0,0,c.width,c.height);return {duration:Math.round(v.duration*100)/100,thumb:c.toDataURL('image/jpeg',.65)}}
+  try{let c=document.createElement('canvas');c.width=240;c.height=Math.max(1,Math.min(390,Math.round(240*v.videoHeight/v.videoWidth)));c.getContext('2d').drawImage(v,0,0,c.width,c.height);const result={duration:Math.round(v.duration*100)/100,thumb:c.toDataURL('image/jpeg',.65)};
+   if(checkTracks)result.audio=hasAudio(v);return result}
   finally{release(v)}
  }
 
@@ -1309,7 +1324,7 @@ const Editor=(()=>{
  async function open(c,file){
   let v=await loadVideo(file),max=Math.floor(v.duration*100)/100,prev=c.cut||{},raw=prev.srt||'',subs=subtitles(raw);
   box('Montage · '+c.title,'<div class="split"><div><canvas id="canvas" aria-label="Aperçu de la coupe vidéo"></canvas><div class="row section"><button id="play">Lecture</button><input id="seek" class="grow" type="range" min="0" max="'+max+'" step=".01" value="0" aria-label="Position"><small id="pos"></small></div></div><div class="stack"><div class="fields">'+num('Début (s)','in',prev.start||0)+num('Fin (s)','out',Math.min(prev.end||max,max))+'</div>'+select('Cadrage','ratio',['9:16','1:1','16:9','Original'],prev.ratio||'9:16')+field('Position horizontale (%)','left',prev.left??50,'range','min="0" max="100"')+field('Position verticale (%)','top',prev.top??50,'range','min="0" max="100"')+area('Texte incrusté sur tout l’extrait','text',prev.text||'')+'<div class="fields"><label>Sous-titres du rush (.srt)<input type="file" id="srt" accept=".srt"></label>'+select('Taille de sortie','size',['720p','1080p'],prev.size||'720p')+'</div><div class="row"><small id="cueCount"></small><button class="tiny" id="clearSubs">Retirer les sous-titres</button></div>'+'<details><summary>Corriger les sous-titres</summary><label>Texte SRT<textarea id="cueEdit" maxlength="1500000">'+esc(raw)+'</textarea></label><button id="applyCues">Appliquer les corrections</button></details>'+check('Couper le son','mute',prev.mute)+check('Afficher les marges de sécurité','guides',true)+'<div class="row"><button id="saveCut">Mémoriser</button><button id="render">WebM</button><button class="primary" id="mp4">Exporter MP4</button></div><progress aria-label="Progression du rendu" id="progressBar" value="0" max="1"></progress><small role="status" id="renderMsg">Export local en temps réel · garde cet onglet visible. La source reste intacte.</small></div></div>',true);
-  let canvas=$('#canvas'),ctx=canvas.getContext('2d'),seek=$('#seek'),rec,stream,audio,dest,frame,closed=false,running=false,watch,src;
+  let canvas=$('#canvas'),ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true}),seek=$('#seek'),rec,stream,audio,dest,frame,closed=false,running=false,watch,src;
   const control=n=>modal.querySelector('[name="'+n+'"]'),value=n=>control(n).value;
   const cut=()=>({start:+value('in'),end:+value('out'),ratio:value('ratio'),left:+value('left'),top:+value('top'),srt:raw,size:value('size'),text:value('text'),mute:control('mute').checked});
   const valid=()=>{let p=cut();if(p.start<0||p.end>max||p.end-p.start<.1||!value('out')||!value('in'))throw Error('Choisis au moins 0,1 s dans la durée disponible de '+max+' s.');return p};
@@ -1331,7 +1346,7 @@ const Editor=(()=>{
    if(v.currentTime>=p.end||v.ended)stop()
   }
   function stop(){v.pause();if(rec?.state==='recording')rec.stop();clearInterval(watch);if(!closed)$('#play').textContent='Lecture'}
-  function tick(){paint();if(!closed&&!v.paused)frame=requestAnimationFrame(tick)}
+  function tick(){if(running)return;paint();if(!closed&&!v.paused)frame=requestAnimationFrame(tick)}
   v.onplay=()=>{cancelAnimationFrame(frame);tick()};v.onseeked=paint;v.onended=stop;
   seek.oninput=()=>{if(!running)v.currentTime=+seek.value};
   modal.querySelectorAll('input[name],textarea,select').forEach(e=>e.oninput=()=>{if(e.name==='in'&&!running)v.currentTime=+e.value;v.muted=control('mute').checked;paint()});
@@ -1345,42 +1360,65 @@ const Editor=(()=>{
   $('#play').onclick=async()=>{try{if(!v.paused)return stop();let p=valid();if(v.currentTime<p.start||v.currentTime>=p.end-.02)v.currentTime=p.start;v.muted=p.mute;if(audio)await audio.resume();await v.play();$('#play').textContent='Pause'}catch(e){toast(e.message)}};
   $('#saveCut').onclick=async()=>{try{let b=clone(s),p=valid(),x=b.clips.find(x=>x.id===c.id);if(JSON.stringify(x.cut)!==JSON.stringify(p))delete x.rendered;x.cut=p;x.duration=+(p.end-p.start).toFixed(2);await save(b,'Montage mémorisé');draw();toast('Réglages mémorisés. Exporte pour obtenir le fichier.')}catch(e){toast(e.message)}};
   const lock=on=>{running=on;modal.querySelectorAll('input,textarea,select,button:not(.x)').forEach(e=>e.disabled=on)};
-  $('#mp4').onclick=$('#render').onclick=async e=>{
-   const trigger=e.currentTarget,batch=trigger.dataset.batch==='1',mp4=trigger.id==='mp4',ext=mp4?'mp4':'webm';
+  $('#mp4').onclick=$('#render').onclick=e=>render(e.currentTarget);
+  async function render(trigger,retry=false){
+   delete trigger.dataset.result;
+   const batch=trigger.dataset.batch==='1',mp4=trigger.id==='mp4',ext=mp4?'mp4':'webm';
    try{
     let p=valid();if(p.text.length>125)throw Error('Limite le texte à 125 caractères.');
     if(!window.MediaRecorder||!canvas.captureStream)throw Error('Export indisponible. Utilise Chrome ou Edge récent.');
-    stop();lock(true);$('#renderMsg').textContent='Export en cours…';
+    stop();lock(true);$('#renderMsg').textContent=retry?'Reprise du rendu sur cet appareil…':'Export en cours…';
     if(Math.abs(v.currentTime-p.start)>.0001){let done=wait(v,'seeked');v.currentTime=p.start;await done}
     if(v.seeking)await wait(v,'seeked');
     if(closed)return;paint();stream=canvas.captureStream(30);
-    if(!p.mute){
+    // Une source muette ne doit pas recevoir une piste artificielle du graphe audio.
+    const withAudio=!p.mute&&(!!audio||hasAudio(v)!==false);
+    if(withAudio){
      if(!audio){audio=new AudioContext();src=audio.createMediaElementSource(v);dest=audio.createMediaStreamDestination();src.connect(dest);src.connect(audio.destination)}
-     await audio.resume();for(let t of dest.stream.getAudioTracks())stream.addTrack(t.clone())
+     await audio.resume();if(closed)return;for(let t of dest.stream.getAudioTracks())stream.addTrack(t.clone())
     }
-    v.muted=p.mute;let type=(mp4?[p.mute?'video/mp4;codecs=avc1.420028':'video/mp4;codecs=avc1.420028,mp4a.40.2','video/mp4;codecs=avc1,mp4a.40.2','video/mp4']:['video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm']).find(t=>MediaRecorder.isTypeSupported(t));
+    v.muted=!withAudio;let type=(mp4?[!withAudio?'video/mp4;codecs=avc1.420028':'video/mp4;codecs=avc1.420028,mp4a.40.2','video/mp4;codecs=avc1,mp4a.40.2','video/mp4']:['video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm']).find(t=>MediaRecorder.isTypeSupported(t));
     if(!type)throw Error('Format indisponible sur ce navigateur. Essaie WebM.');
     rec=new MediaRecorder(stream,{mimeType:type,videoBitsPerSecond:p.size==='1080p'?7800000:4500000});let parts=[],failed=false;
     rec.ondataavailable=e=>{if(e.data.size)parts.push(e.data)};
     rec.onerror=()=>{failed=true;stop()};
+    const canRetry=()=>!retry&&!closed&&p.end-p.start<=10&&v.currentTime>=p.end-.12;
     rec.onstop=async()=>{stream.getTracks().forEach(t=>t.stop());if(closed)return;
+     if(!parts.length&&canRetry())return render(trigger,true);
      if(failed||!parts.length||v.currentTime<p.end-.12){trigger.dataset.result='failed';lock(false);$('#renderMsg').textContent='Export interrompu, relance-le.';return}
      let blob=new Blob(parts,{type:'video/'+ext}),fileName='Extrait-'+c.title.replace(/[^\p{L}\d-]/gu,'_').slice(0,55)+'.'+ext;
-     if(!batch)download(fileName,blob);
+     let downloaded=false;
      $('#renderMsg').textContent='Export terminé. Vérification du fichier…';$('#progressBar').value=1;
      try{
-      let details=await inspect(blob),mid=await fileHash(blob);
+      let details;
+      try{details=await inspect(blob,true)}
+      catch(err){
+       if(canRetry())return render(trigger,true);
+       throw err
+      }
+      const mid=await fileHash(blob);
       if(closed)return;
-      if(Math.abs(details.duration-(p.end-p.start))>Math.max(.5,(p.end-p.start)*.04))throw Error('Vérifie la durée du rendu.');
+      if(Math.abs(details.duration-(p.end-p.start))>Math.max(.5,(p.end-p.start)*.04)){
+       if(canRetry())return render(trigger,true);
+       throw Error('Vérifie la durée du rendu.')
+      }
+      if(withAudio&&details.audio===false)throw Error('Piste audio absente. Relance le rendu ou essaie WebM.');
+      if(!batch){download(fileName,blob);downloaded=true}
       let b=clone(s),x=b.clips.find(x=>x.id===c.id);
       if(!x||x.media!==c.media)throw Error('Fiche modifiée.');
       x.cut=p;x.duration=+(p.end-p.start).toFixed(2);x.rendered=mid;
       await save(b,'Rendu '+ext.toUpperCase()+' enregistré',null,new Map([[mid,blob]]));draw();
       trigger.dataset.result='ok';if(!closed)lock(false);if(!closed)$('#renderMsg').textContent='Fichier '+ext.toUpperCase()+' relu et conservé dans la fiche. Vérifie le son.';
-     }catch(err){trigger.dataset.result='failed';if(!closed){lock(false);$('#renderMsg').textContent=(batch?'Lot interrompu. ':'Export téléchargé seul. ')+err.message}}
+     }catch(err){trigger.dataset.result='failed';if(!closed){lock(false);$('#renderMsg').textContent=(batch?'Lot interrompu. ':downloaded?'Export téléchargé seul. ':'Fichier non validé, téléchargement suspendu. Relance l’export. ')+err.message}}
     };
-    rec.start(300);await v.play();if(closed)return;watch=setInterval(()=>{if(v.currentTime>=p.end||v.ended)stop()},25)
-   }catch(e){trigger.dataset.result='failed';stop();stream?.getTracks().forEach(t=>t.stop());if(!closed){lock(false);toast(e.message)}}
+    const track=stream.getVideoTracks()[0];
+    const renderFrame=()=>{if(closed||rec.state!=='recording')return;paint();track?.requestFrame?.()};
+    await v.play();
+    if(closed)return;
+    if(v.paused||v.currentTime>=p.end)throw Error('Lecture interrompue. Relance le rendu.');
+    rec.start(300);renderFrame();
+    if(rec.state==='recording')watch=setInterval(renderFrame,1000/30)
+   }catch(e){if(closed)return;trigger.dataset.result='failed';stop();stream?.getTracks().forEach(t=>t.stop());if(!closed){lock(false);toast(e.message)}}
   };
   cleanup=()=>{closed=true;cancelAnimationFrame(frame);stop();stream?.getTracks().forEach(t=>t.stop());audio?.close();release(v)};
   v.currentTime=prev.start||0;paint()
