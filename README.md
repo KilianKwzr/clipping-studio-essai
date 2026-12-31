@@ -6,6 +6,6 @@ Extrais les cinq fichiers. Ouvre ClippingStudio.html dans Chrome ou Edge, ou lan
 
 La démo contient des exemples fictifs. L’espace local fonctionne sans compte. Aucune publication automatique ni paiement dans cette version. Sauvegarde tes données avant de changer de navigateur ou d’emplacement.
 
-Empreinte SHA-256 du ZIP 5.1
+Empreinte SHA-256 du ZIP 5.3
 
-    7e94046c37aef2f7f0dc94c3069d7bd261692f470dc55b9da61448a183f03d81
+    7e354339d05ad6d123ccda2696f6c21de1bbdac491e20a085887b5be0b4562d0

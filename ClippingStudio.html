@@ -146,16 +146,63 @@ function parse(text){
  r.push(x.trim());if(r.some(Boolean))rows.push(r);return rows
 }
 function margin({price,clients,fee,cost,fixed,commission,tax}){let net=price/(1+tax/100),unit=net*(1-commission/100)-fee-cost;return {unit,monthly:unit*clients-fixed,breakEven:unit>0?Math.ceil(fixed/unit):null}}
-function brief(text){
- let tag=text.match(/(?:^|\s)(@[\p{L}\d._-]+)/u)?.[1];
- let duration=text.match(/(\d{1,4})\s*(?:secondes?|secs?|s)\b/i)?.[1];
- let end=text.match(/\b(\d\d)[/.-](\d\d)[/.-](20\d\d)\b/);
- let rate=text.match(/(\d+(?:[.,]\d+)?)\s*€\s*(?:\/|pour)\s*1\s?000/i)?.[1];
- let found=networks.filter(n=>new RegExp('\\b'+n+'\\b','i').test(text));
- const foreign=text.match(/(\d+(?:[.,]\d+)?)\s*(\$|USD|GBP|CHF|CAD|£|EUR)\s*(?:\/|pour)\s*1\s?000/i);
- let currency=foreign?({'$':'USD','£':'GBP'}[foreign[2]]||foreign[2].toUpperCase()):rate?'EUR':undefined;
- return {political:/politiqu|élector|élection/i.test(text),currency,tag,min:duration,rate:(rate||foreign?.[1])?.replace(',','.'),end:end?[end[3],end[2],end[1]].join('-'):undefined,networks:found}
+function reviewBrief(text){
+ const raw=String(text||'').normalize('NFC');
+ const s=raw.replace(/[\u00A0\u202F]/g,' ').replace(/[\u2018\u2019]/g,"'");
+ const warnings=[];
+ const tags=[...new Set(Array.from(s.matchAll(/(?:^|[\s:(])(@[\p{L}\d._-]+)/gu),m=>m[1].replace(/\.+$/,'')))];
+ let tag=tags[0],min,end,rate,currency;
+ if(tags.length>1||tag&&/ne pas (?:tag|mention)|do not tag|sans mention|mention interdite/i.test(s)){
+  tag=undefined;warnings.push('Mention à vérifier. Plusieurs comptes ou une interdiction sont indiqués.')
+ }
+ const values=Array.from(s.matchAll(/(?<![\d.,])(\d{1,4}(?:[.,]\d{1,2})?)\s*(?:secondes?|seconds?|secs?|s)\b/gi));
+ const mins=new Set();
+ let timed=false;
+ for(const m of values){
+  const before=s.slice(Math.max(0,m.index-68),m.index).toLowerCase(),after=s.slice(m.index+m[0].length,m.index+m[0].length+38).toLowerCase();
+  const range=before.match(/(?:^|[^\d.,])(\d{1,4})\s*(?:s|secs?|secondes?|seconds?)?\s*(?:-|–|—|à|to|et|and)\s*$/);
+  const ceiling=/(?:max(?:imum)?|au plus|moins de|pas plus de|jusqu'à|up to|under|at most|[<≤]=?)\s*[:=]?\s*$/.test(before)||/^\s*(?:au\s+)?(?:max(?:imum)?|ou moins|or less)\b/.test(after);
+  if(range){
+   const lo=Number(range[1]),hi=Number(m[1].replace(',','.'));
+   if(lo>0&&lo<hi)mins.add(String(lo));else timed=true;
+   warnings.push('Plage de durée. Contrôle les deux bornes, seul le minimum est géré.')
+  }else if(ceiling||/(?:intro|fin|outro|après|avant|délai|timer|first|last|hook|accroche|plus de|over|[>])\s*(?:de|les)?\s*$/.test(before)||/^\s*(?:de musique|de logo|d'intro|pour soumettre|de silence|de délai|d'attente)/.test(after)||Number(m[1].replace(',','.'))<=0)timed=true;
+  else mins.add(m[1].replace(',','.'));
+ }
+ if(mins.size===1&&!timed)min=[...mins][0];
+ if(timed||mins.size>1)warnings.push('Durée à vérifier. Une limite haute, un passage ou plusieurs durées ne donnent pas un minimum certain.');
+ const dates=Array.from(s.matchAll(/\b(?:(\d{1,2})[/.-](\d{1,2})[/.-](20\d\d)|(20\d\d)-(\d\d)-(\d\d))\b/g));
+ const validDates=new Set(),ends=new Set();let invalid=false;
+ for(const m of dates){
+  const d=+(m[1]||m[6]),mo=+(m[2]||m[5]),y=+(m[3]||m[4]),iso=y+'-'+String(mo).padStart(2,'0')+'-'+String(d).padStart(2,'0');
+  if(new Date(Date.UTC(y,mo-1,d)).toISOString().slice(0,10)!==iso){invalid=true;continue}
+  const pre=s.slice(Math.max(0,m.index-45),m.index);
+  if(/(?:début|lancement|start|opening|à partir du|dès le|from|du)\s*(?:le)?\s*[:=]?\s*$/i.test(pre))continue;
+  validDates.add(iso);
+  if(/(?:\bfin|jusqu'au|clôture|deadline|ends?|\bau|until|avant)\s*(?:le)?\s*[:=]?\s*$/i.test(pre))ends.add(iso);
+ }
+ if(!invalid&&ends.size===1)end=[...ends][0];
+ else if(!invalid&&validDates.size===1)end=[...validDates][0];
+ if(invalid||dates.length&&!end)warnings.push('Fin à vérifier. La date est invalide, non unique ou indique seulement le début.');
+ const amounts=new Map();
+ const money=/(?:^|[^\p{L}\d.,+-])(?:(\d+(?:[.,]\d{1,3})?)\s*(€|\$|£|EUR|USD|GBP|CHF|CAD)|(\$|£|€|EUR|USD|GBP|CHF|CAD)\s*(\d+(?:[.,]\d{1,3})?))\s*(?:\/|pour|per)\s*(?:1[ ]?000|1k)(?![\p{L}\d]|[.,]\d)/giu;
+ for(const m of s.matchAll(money)){
+  const amt=(m[1]||m[4]).replace(',','.'),symbol=(m[2]||m[3]).toUpperCase();
+  const unit=({'$':'USD','£':'GBP','€':'EUR'})[symbol]||symbol;
+  amounts.set(unit+'-'+Number(amt),{rate:amt,currency:unit})
+ }
+ const ambiguousMoney=/(?:\d|\$|€|£|USD|EUR|GBP|CHF|CAD)\s*(?:\/|pour|per)\s*\d/i.test(s)&&!amounts.size;
+ if(amounts.size===1&&![...amounts.values()][0].rate.match(/\.\d{3}$/)&&!/\d[ ]\d{3}\s*(?:€|\$|£|EUR|USD|GBP|CHF|CAD)/i.test(s))({rate,currency}=[...amounts.values()][0]);
+ if(amounts.size&&!rate||ambiguousMoney)warnings.push('Tarif et devise à vérifier ensemble. Confirme le montant pour exactement 1 000 vues.');
+ const clauses=s.split(/[\n;!?]+|[.](?=\s|$)/).map(x=>x.trim()).filter(Boolean);
+ const exclusions=clauses.filter(x=>/interdit|exclu|uniquement|seulement|sauf|ne pas|aucun|sans\b|\bpas\b|non autoris|non admis|refusé|proscri|forbidden|not allowed|except|\b(?:only|not|no|never|excluding|banned|prohibited|disallowed|avoid)\b|🚫|❌/i.test(x));
+ const proofs=clauses.filter(x=>/reçu|justificati|preuve|capture|screenshot|facture|permalien|evidence|proof/i.test(x));
+ const sanitized=s.replace(/https?:\/\/\S+|@[\p{L}\d._-]+/giu,' ');
+ const found=networks.filter(n=>n==='X'?/(?:\bTwitter\b|\bX\b(?!\s*\d))/.test(sanitized):new RegExp('\\b'+n+'\\b','i').test(sanitized));
+ const result={political:/politiqu|élector|élection|\b(?:political|politics|elections?)\b/i.test(s),currency,tag,min,rate,end,networks:exclusions.length?[]:found};
+ return {result,warnings,exclusions,proofs}
 }
+function brief(text){return reviewBrief(text).result}
 function copies(s,ids,targets){
  let b=clone(s),added=0,skipped=0;
  for(let id of new Set(ids)){
@@ -217,7 +264,7 @@ function payout(s,ids,day,ref){
  if(b.clips.some(c=>c.ledger===ref.trim()))throw Error('Référence de retrait déjà utilisée.');
  for(let c of selected)Object.assign(c,{status:'Payé',paidDate:day,ledger:ref.trim()});return b
 }
-return {batch,applyBatch,currency,amounts,payout,brief,copies,clone,unique,date,plus,now,fresh,networks,campaign,profile,frozen,issues,plan,move,totals,csv,parse,margin};
+return {batch,applyBatch,currency,amounts,payout,reviewBrief,brief,copies,clone,unique,date,plus,now,fresh,networks,campaign,profile,frozen,issues,plan,move,totals,csv,parse,margin};
 })();
 if(typeof module!=='undefined')module.exports=Core;
 </script><script>'use strict';
@@ -1756,7 +1803,7 @@ function campaigns(){return title('Campagnes','Le plus petit rang est prioritair
  }).join('')||empty('Ajoute le brief de ta première campagne.',btn('Créer une campagne','campaign')))+'</div>'}
 function campaignBox(id){
  let a=s.campaigns.find(x=>x.id===id)||{rank:s.campaigns.length+1,rate:1,min:15,networks:networks.slice(0,4)};
- box('Règles de campagne',form('campaign',(a.needsReview?check('J’ai vérifié le brief, les réseaux, les droits et les pièces de la campagne','confirmed',false):'')+field('Nom','name',a.name,'text','required maxlength="100"')+field('Priorité','rank',a.rank,'number','min="1" max="999" required')+select('Agence','agency',s.agencies,a.agency,true)+field('Fin incluse, heure de Paris','end',a.end,'date')+num('Tarif pour 1 000 vues','rate',a.rate)+select('Devise','currency',['EUR','USD','GBP','CAD','CHF'],a.currency)+num('Plafond de campagne (0 = sans plafond)','cap',a.cap||0)+num('Durée minimale en secondes','min',a.min)+field('Mention exacte','tag',a.tag)+field('Lien du brief','url',a.url,'url')+'<div class="wide row">'+networks.map(n=>check(n,n,a.networks.includes(n))).join('')+'</div>'+check('Prévalidation obligatoire','pre',a.pre)+field('Délai de soumission en minutes','windowMinutes',a.windowMinutes||30,'number','min="1" max="10080" required')+check('Campagne politique rémunérée','political',a.political)+check('Contenu sensible soumis à conditions','sensitive',a.sensitive)+check('Musique à autoriser séparément','musicRequired',a.musicRequired)+area('Consignes','brief',a.brief)+area('Justificatifs, pays et conditions de paiement','proof',a.proof)+'<div class="wide">'+btn('Suggérer les règles du brief','suggest','','tiny')+'<p class="muted" id="tips"></p></div>','Enregistrer',id))
+ box('Règles de campagne',form('campaign',(a.needsReview?check('J’ai vérifié le brief, les réseaux, les droits et les pièces de la campagne','confirmed',false):'')+field('Nom','name',a.name,'text','required maxlength="100"')+field('Priorité','rank',a.rank,'number','min="1" max="999" required')+select('Agence','agency',s.agencies,a.agency,true)+field('Fin incluse, heure de Paris','end',a.end,'date')+num('Tarif pour 1 000 vues','rate',a.rate)+select('Devise','currency',['EUR','USD','GBP','CAD','CHF'],a.currency)+num('Plafond de campagne (0 = sans plafond)','cap',a.cap||0)+num('Durée minimale en secondes','min',a.min)+field('Mention exacte','tag',a.tag)+field('Lien du brief','url',a.url,'url')+'<div class="wide row">'+networks.map(n=>check(n,n,a.networks.includes(n))).join('')+'</div>'+check('Prévalidation obligatoire','pre',a.pre)+field('Délai de soumission en minutes','windowMinutes',a.windowMinutes||30,'number','min="1" max="10080" required')+check('Campagne politique rémunérée','political',a.political)+check('Contenu sensible soumis à conditions','sensitive',a.sensitive)+check('Musique à autoriser séparément','musicRequired',a.musicRequired)+area('Consignes','brief',a.brief)+area('Justificatifs, pays et conditions de paiement','proof',a.proof)+'<div class="wide">'+btn('Suggérer les règles du brief','suggest','','tiny')+'<p class="muted" id="tips" role="status"></p></div>','Enregistrer',id))
 }
 function profileBox(){box('Ajouter un compte local',form('profile',field('Nom du compte','name','','text','required maxlength="80"')+select('Réseau','network',networks)+'<div class="wide">'+info('Ce compte sert à organiser le planning local. Aucun mot de passe, jeton ou droit de publication n’est demandé.')+'</div>','Ajouter'))}
 function agencies(){return Repertoire.directory()+title('Mes agences privées','Ces fiches restent dans ton espace. Les enregistrer ne les publie pas dans l’annuaire.',btn('＋ Agence privée','agency','','primary')).replaceAll('h1>','h2>')+'<div class="grid section">'+(s.agencies.map(a=>'<div class="card stack"><div>'+pill(a.access,a.access==='Membre'?'ok':'warn')+'</div><h2>'+esc(a.name)+'</h2><p>'+s.campaigns.filter(q=>q.agency===a.id).length+' campagne(s)</p><div class="row">'+btn('Modifier','agency',a.id,'tiny')+link(a.url,'Site / candidature')+(a.pitch?btn('Dossier','pitch',a.id,'tiny'):'')+'<small>'+esc(a.criteria)+'</small>'+'</div></div>').join('')||empty('Ajoute ta première agence.'))+'</div>'}
@@ -1883,21 +1930,35 @@ async function act(a,id){
  case 'pitch':{let q=s.agencies.find(x=>x.id===id);return download('Candidature-'+date()+'.txt',q.pitch,'text/plain;charset=utf-8')}
  case 'similar':return comparePassages(c);
  case 'suggest':{
- let f=modal.querySelector('form'),v=Core.brief(f.elements.brief.value),l=[];
- for(let k of ['tag','min','end','rate'])if(v[k]){f.elements[k].value=v[k];l.push(v[k])}
- if(v.currency)f.elements.currency.value=v.currency;if(v.political)f.elements.political.checked=true;
- const clauses=f.elements.brief.value.split(/[\n.;!?]+/).map(x=>x.trim()).filter(Boolean);
- const exclusions=clauses.filter(x=>/interdit|exclu|uniquement|sauf|ne pas|aucun|sans |pas (?:de |sur )|forbidden|not allowed|except/i.test(x));
- const proofs=clauses.filter(x=>/reçu|justificati|preuve|capture|screenshot|facture|permalien|evidence|proof/i.test(x));
+ const f=modal.querySelector('form'),source=f.elements.brief.value;
+ const {result:v,warnings,exclusions,proofs}=Core.reviewBrief(source);
+ const l=[],fields=['tag','min','end','rate','currency','proof','political','musicRequired',...networks];
+ const get=k=>f.elements[k].type==='checkbox'?f.elements[k].checked:f.elements[k].value;
+ const set=(k,value)=>{if(f.elements[k].type==='checkbox')f.elements[k].checked=value;else f.elements[k].value=value};
+ // Restore prior suggestions only if the user has not edited them in the meantime.
+ if(f.previousHints)for(const k of fields)if(get(k)===f.previousHints.after[k])set(k,f.previousHints.before[k]);
+ const snapshot=()=>Object.fromEntries(fields.map(k=>[k,get(k)]));
+ f.previousHints={before:snapshot()};
+ for(let k of ['tag','min','end','rate','currency'])if(v[k]){set(k,v[k]);l.push(v[k])}
+ if(v.political)set('political',true);
  if(exclusions.length){
-  for(const n of networks)f.elements[n].checked=false;
+  for(const n of networks)set(n,false);
   l.push('Resélectionne les réseaux autorisés après lecture des restrictions');
- }else if(v.networks.length)for(const n of networks)f.elements[n].checked=v.networks.includes(n);
- if(proofs.length&&!f.elements.proof.value)f.elements.proof.value=proofs.join('\n').slice(0,4000);
- if(/musique|bande.son|music rights/i.test(f.elements.brief.value))f.elements.musicRequired.checked=true;
+ }else if(v.networks.length)for(const n of networks)set(n,v.networks.includes(n));
+ if(proofs.length&&!get('proof'))set('proof',proofs.join('\n').slice(0,4000));
+ if(/musique|bande.son|music rights|\bmusic\b/i.test(source))set('musicRequired',true);
  if(exclusions.length)l.push('Restrictions possibles « '+exclusions.join(' / ').slice(0,320)+' »');
  if(proofs.length)l.push('Justificatifs repérés « '+proofs.join(' / ').slice(0,320)+' »');
- $('#tips').textContent='Propositions à vérifier avant de sauvegarder · '+([...l,...v.networks].join(' · ')||'aucune règle explicite reconnue')+'. Vérifie aussi les exclusions et les pièces à fournir.';return}
+ f.previousHints.after=snapshot();
+ f.previousHints.source=source;
+ const tips=$('#tips');
+ tips.textContent=[...warnings,'Propositions à vérifier avant de sauvegarder · '+([...l,...v.networks].join(' · ')||'aucune règle explicite reconnue')+'. Les autres champs gardent leurs valeurs initiales ou saisies.'].join(' ');
+ if(exclusions.length||warnings.length){
+  const label=document.createElement('label'),confirm=document.createElement('input');
+  confirm.type='checkbox';confirm.name='briefReviewed';label.className='row';
+  label.append(confirm,'J’ai contrôlé les règles incertaines, les réseaux et les montants dans le brief.');tips.append(label);
+ }
+ return}
  case 'multi':return box('Préparer les autres comptes',form('multi','<div class="wide">'+info('Copie « '+esc(c.title)+' » comme brouillon local, sans gains ni créneau. Vérifie les droits sur chaque destination. Les doublons et réseaux hors campagne seront ignorés.')+'</div>'+s.profiles.filter(p=>p.id!==c.profile).map(p=>check(p.network+' · '+p.name,'dest_'+p.id,false)).join(''),'Créer les fiches',id));
  case 'wipe':return box('Effacer cet espace local ?',form('wipe',info('Les fiches et les copies vidéo du pilote seront retirées. Les originaux et la démo sont conservés.')+field('Écris EFFACER pour confirmer','confirm','','text','required'),'Effacer cet espace'));
  case 'resetDemo':return box('Recréer les exemples ?',info('Les fiches de démonstration seront remplacées par les exemples du jour. Ton espace local reste intact. Sauvegarde-les avant si tu veux les conserver.')+'<div class="actions">'+btn('Exporter les fiches','backup')+btn('Recréer les exemples','resetYes','','dark')+'</div>');
@@ -1952,7 +2013,7 @@ async function submit(f){
  case 'agency':case 'campaign':{
  let is=f.dataset.act==='campaign',arr=is?b.campaigns:b.agencies,v={id:id||unique(),name:p.name.trim(),url:safeurl(p.url)};
  if(!v.name)throw Error('Nom manquant.');
- if(is){let prev=arr.find(q=>q.id===id);if(prev?.externalRef){if(prev.agency!==p.agency)throw Error('Conserve l’agence d’origine de cette campagne.');Object.assign(v,{externalRef:prev.externalRef,manualAt:prev.manualAt,needsReview:prev.needsReview&&!p.confirmed});}if(prev&&(prev.currency||'EUR')!==p.currency&&b.clips.some(c=>c.campaign===id&&(c.gain||c.cost)))throw Error('Devise bloquée, des montants existent déjà.');let versions=prev?[...(prev.versions||[]),{...prev,versions:undefined}]:[];Object.assign(v,{versions,changed:now(),currency:p.currency,cap:+p.cap,windowMinutes:+p.windowMinutes,sensitive:!!p.sensitive,musicRequired:!!p.musicRequired,political:!!p.political,proof:p.proof,networks:networks.filter(n=>p[n]),rank:+p.rank,rate:+p.rate,min:+p.min,agency:p.agency,tag:p.tag.trim(),end:p.end,brief:p.brief,pre:!!p.pre});if(!v.networks.length)throw Error('Choisis au moins un réseau.')}
+ if(is){let prev=arr.find(q=>q.id===id);if(prev?.externalRef){if(prev.agency!==p.agency)throw Error('Conserve l’agence d’origine de cette campagne.');Object.assign(v,{externalRef:prev.externalRef,manualAt:prev.manualAt,needsReview:prev.needsReview&&!p.confirmed});}if(prev&&(prev.currency||'EUR')!==p.currency&&b.clips.some(c=>c.campaign===id&&(c.gain||c.cost)))throw Error('Devise bloquée, des montants existent déjà.');let versions=prev?[...(prev.versions||[]),{...prev,versions:undefined}]:[];Object.assign(v,{versions,changed:now(),currency:p.currency,cap:+p.cap,windowMinutes:+p.windowMinutes,sensitive:!!p.sensitive,musicRequired:!!p.musicRequired,political:!!p.political,proof:p.proof,networks:networks.filter(n=>p[n]),rank:+p.rank,rate:+p.rate,min:+p.min,agency:p.agency,tag:p.tag.trim(),end:p.end,brief:p.brief,pre:!!p.pre});if(!v.networks.length)throw Error('Choisis au moins un réseau.');if(f.previousHints&&f.previousHints.source!==p.brief)throw Error('Le brief a changé. Relance la suggestion pour vérifier les règles.');if(f.elements.briefReviewed&&!p.briefReviewed)throw Error('Confirme les règles incertaines avant de sauvegarder.')}
  else {const ref=arr.find(q=>q.id===id)?.externalRef;if(ref)v.externalRef=ref;if(p.access==='Candidature envoyée'&&(!p.sent||!v.url))throw Error('Ajoute le lien officiel et confirme l’envoi.');Object.assign(v,{access:p.access,criteria:p.criteria,pitch:p.pitch})}
  if(id)arr[arr.findIndex(x=>x.id===id)]=v;else arr.push(v);
  await finish(b,is?'Campagne enregistrée':'Agence enregistrée');if(is&&!b.clips.length)importBox();return}
