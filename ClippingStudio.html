@@ -475,8 +475,8 @@ function chooseSpace() {
     btn('Essayer la démo','switch','demo','dark') +
     btn('Travailler sur cet appareil','switch','local','primary') +
     (Workspace.id ? btn('Revenir à mon compte connecté','switch','account') : '') +
-    '<p><a href="index.html#installer">Télécharger le studio Windows</a></p>' +
-    '<small>' +
+    '<p><a href="' + web + '/compte?mode=login">Se connecter</a> · <a href="' + web + '/compte?mode=register">Créer mon compte</a></p>' +
+    '<small>' + (web ? 'Pour ouvrir l’espace connecté sur ce PC, démarre la préproduction locale. ' : '') +
     'Pour reprendre un ancien espace, exporte une sauvegarde à son emplacement d’origine et choisis Retrouver mes anciens clips ici.</small>' +
     (!s.demo ? btn('Retrouver mes anciens clips','reprise') : btn('Retrouver mes anciens clips','findLocal')) + '</div>');
 }
@@ -1325,9 +1325,69 @@ const Editor=(()=>{
  }
  async function open(c,file){
   let v=await loadVideo(file),max=Math.floor(v.duration*100)/100,prev=c.cut||{},raw=prev.srt||'',subs=subtitles(raw);
-  box('Montage · '+c.title,'<div class="split"><div><canvas id="canvas" aria-label="Aperçu de la coupe vidéo"></canvas><div class="row section"><button id="play">Lecture</button><input id="seek" class="grow" type="range" min="0" max="'+max+'" step=".01" value="0" aria-label="Position"><small id="pos"></small></div></div><div class="stack"><div class="fields">'+num('Début (s)','in',prev.start||0)+num('Fin (s)','out',Math.min(prev.end||max,max))+'</div>'+select('Cadrage','ratio',['9:16','1:1','16:9','Original'],prev.ratio||'9:16')+field('Position horizontale (%)','left',prev.left??50,'range','min="0" max="100"')+field('Position verticale (%)','top',prev.top??50,'range','min="0" max="100"')+area('Texte incrusté sur tout l’extrait','text',prev.text||'')+'<div class="fields"><label>Sous-titres du rush (.srt)<input type="file" id="srt" accept=".srt"></label>'+select('Taille de sortie','size',['720p','1080p'],prev.size||'720p')+'</div><div class="row"><small id="cueCount"></small><button class="tiny" id="clearSubs">Retirer les sous-titres</button></div>'+'<details><summary>Corriger les sous-titres</summary><label>Texte SRT<textarea id="cueEdit" maxlength="1500000">'+esc(raw)+'</textarea></label><button id="applyCues">Appliquer les corrections</button></details>'+check('Couper le son','mute',prev.mute)+check('Afficher les marges de sécurité','guides',true)+'<div class="row"><button id="saveCut">Mémoriser</button><button id="render">WebM</button><button class="primary" id="mp4">Exporter MP4</button></div><progress aria-label="Progression du rendu" id="progressBar" value="0" max="1"></progress><small role="status" id="renderMsg">Export local en temps réel · garde cet onglet visible. La source reste intacte.</small></div></div>',true);
+  box('Montage · '+c.title,'<div class="split"><div><canvas id="canvas" aria-label="Aperçu de la coupe vidéo"></canvas><div class="row section"><button id="play">Lecture</button><input id="seek" class="grow" type="range" min="0" max="'+max+'" step=".01" value="0" aria-label="Position"><small id="pos"></small></div></div><div class="stack"><div class="fields">'+num('Début (s)','in',prev.start||0)+num('Fin (s)','out',Math.min(prev.end||max,max))+'</div>'+select('Cadrage','ratio',['9:16','1:1','16:9','Original'],prev.ratio||'9:16')+field('Position horizontale (%)','left',prev.left??50,'range','min="0" max="100"')+field('Position verticale (%)','top',prev.top??50,'range','min="0" max="100"')+area('Texte incrusté sur tout l’extrait','text',prev.text||'')+'<div class="fields"><label>Sous-titres du rush (.srt)<input type="file" id="srt" accept=".srt"></label>'+select('Taille de sortie','size',['720p','1080p'],prev.size||'720p')+'</div><div class="row"><small id="cueCount"></small><button class="tiny" id="clearSubs">Retirer les sous-titres</button></div>'+'<details><summary>Corriger les sous-titres</summary><label>Texte SRT<textarea id="cueEdit" maxlength="1500000">'+esc(raw)+'</textarea></label><button id="applyCues">Appliquer les corrections</button></details>'+check('Couper le son original','mute',prev.mute)+'<fieldset style="border:1px solid #8e9f96;border-radius:12px;padding:12px;min-width:0" class="stack"><legend>Musique depuis ce PC · facultatif</legend><label>Piste personnelle ou autorisée<input type="file" id="bedFile" accept=".wav,.mp3,.m4a,.aac,.ogg,.flac"></label><small id="bedHint" role="status">Aucune piste ajoutée.</small><div class="fields"><label>Volume · <span id="bedLevelLabel">12 %</span><input type="range" min="1" max="100" value="12" id="bedLevel"></label><label>Début dans la piste (s)<input type="number" step=".1" value="0" min="0" id="bedOffset"></label></div><label class="row"><input type="checkbox" id="bedLicence">Je confirme que le brief et ma licence autorisent cette musique pour cet usage et cette destination.</label><small>La piste reste sur cet appareil. Le mixage produit une copie à télécharger, sans remplacer le rendu de ta fiche ni activer la diffusion. Aucun accès aux catalogues sociaux.</small><button type="button" class="tiny" id="bedRemove">Retirer la musique</button></fieldset>'+check('Afficher les marges de sécurité','guides',true)+'<div class="row"><button id="saveCut">Mémoriser</button><button id="render">WebM</button><button class="primary" id="mp4">Exporter MP4</button></div><progress aria-label="Progression du rendu" id="progressBar" value="0" max="1"></progress><small role="status" id="renderMsg">Export local en temps réel · garde cet onglet visible. La source reste intacte.</small></div></div>',true);
   let canvas=$('#canvas'),ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true}),seek=$('#seek'),rec,stream,audio,dest,frame,closed=false,running=false,watch,src;
   const control=n=>modal.querySelector('[name="'+n+'"]'),value=n=>control(n).value;
+  let pad=null,bed=null,bedVolume=null,revisionMix=0,loadingPad=false,videoSound;
+  const music=$('#bedFile'),hint=$('#bedHint'),licence=$('#bedLicence');
+  function stopBed(){
+   if(bed){try{bed.stop()}catch{}bed.disconnect();bed=null}
+   if(bedVolume){bedVolume.disconnect();bedVolume=null}
+  }
+  function ensureAudio(){
+   if(!audio){
+    videoSound=hasAudio(v)!==false;
+    audio=new AudioContext();src=audio.createMediaElementSource(v);dest=audio.createMediaStreamDestination();src.connect(dest);src.connect(audio.destination)
+   }
+  }
+  const eligible=()=>{
+   const brief=campaign(s,c);
+   if(!brief||brief.political||brief.sensitive||brief.needsReview)throw Error('Éligibilité ou brief à vérifier. Mixage local bloqué.');
+   if(!licence.checked)throw Error('Vérifie les droits de la piste et le brief avant le mixage.');
+  };
+  function extractMix(p){
+   if(loadingPad)throw Error('Lecture du fichier audio en cours.');
+   if(!music.files.length)return null;
+   eligible();
+   if(!pad)throw Error('Choisis un fichier audio reconnu ou retire la piste.');
+   const offset=Number($('#bedOffset').value),gain=Number($('#bedLevel').value)/100;
+   if(!$('#bedOffset').value||offset<0||!Number.isFinite(offset)||offset+p.end-p.start>pad.duration+.001)throw Error('La piste doit couvrir tout l’extrait. Réduis le décalage ou la durée.');
+   if(!(gain>0&&gain<=1))throw Error('Volume musical incorrect.');
+   return {offset,gain,buffer:pad};
+  }
+  function startBed(p,mix){
+   stopBed();
+   if(!mix||closed||v.paused)return;
+   const shift=Math.max(0,v.currentTime-p.start),span=p.end-p.start-shift;if(span<=0)return;
+   const t=audio.currentTime,fade=Math.min(.12,span/4);
+   bed=audio.createBufferSource();bed.buffer=mix.buffer;
+   bedVolume=audio.createGain();bed.connect(bedVolume);bedVolume.connect(audio.destination);bedVolume.connect(dest);
+   bedVolume.gain.setValueAtTime(0,t);bedVolume.gain.linearRampToValueAtTime(mix.gain,t+fade);
+   bedVolume.gain.setValueAtTime(mix.gain,t+span-fade);bedVolume.gain.linearRampToValueAtTime(0,t+span);
+   bed.start(t,mix.offset+shift,span);
+  }
+  function clearBed(){
+   if(running)return;
+   stop();revisionMix++;music.value='';licence.checked=false;pad=null;loadingPad=false;hint.textContent='Aucune piste ajoutée.';
+  }
+  $('#bedRemove').onclick=clearBed;
+  $('#bedLevel').oninput=()=>{if(!running)stop();$('#bedLevelLabel').textContent=$('#bedLevel').value+' %'};
+  $('#bedOffset').oninput=licence.onchange=()=>{if(!running)stop()};
+  music.onchange=async()=>{
+   if(running)return;
+   stop();const rev=++revisionMix;pad=null;licence.checked=false;loadingPad=false;
+   const f=music.files[0];if(!f)return clearBed();
+   try{
+    if(!/\.(mp3|wav|m4a|ogg|aac|flac)$/i.test(f.name)||!f.size||f.size>20*1024*1024)throw Error('Utilise un fichier audio de 20 Mio maximum.');
+    loadingPad=true;hint.textContent='Décodage sur cet appareil…';
+    const decoder=new OfflineAudioContext(2,1,44100);
+    const decoded=await decoder.decodeAudioData(await f.arrayBuffer());
+    if(closed||revisionMix!==rev)return;
+    if(!decoded.length||decoded.duration>600||decoded.numberOfChannels>2)throw Error('Utilise une piste mono ou stéréo de dix minutes maximum.');
+    pad=decoded;hint.textContent=f.name+' · '+decoded.duration.toFixed(1)+' s. Vérifie le brief et la licence puis clique sur Lecture.';
+   }catch(err){if(!closed&&revisionMix===rev)hint.textContent=err.name==='EncodingError'?'Piste illisible. Retire le fichier ou remplace-le.':err.message}
+   finally{if(rev===revisionMix)loadingPad=false}
+  };
   const cut=()=>({start:+value('in'),end:+value('out'),ratio:value('ratio'),left:+value('left'),top:+value('top'),srt:raw,size:value('size'),text:value('text'),mute:control('mute').checked});
   const valid=()=>{let p=cut();if(p.start<0||p.end>max||p.end-p.start<.1||!value('out')||!value('in'))throw Error('Choisis au moins 0,1 s dans la durée disponible de '+max+' s.');return p};
   function paint(){
@@ -1347,11 +1407,11 @@ const Editor=(()=>{
    if(running)$('#progressBar').value=Math.min(1,(v.currentTime-p.start)/(p.end-p.start));
    if(v.currentTime>=p.end||v.ended)stop()
   }
-  function stop(){v.pause();if(rec?.state==='recording')rec.stop();clearInterval(watch);if(!closed)$('#play').textContent='Lecture'}
+  function stop(){stopBed();v.pause();if(rec?.state==='recording')rec.stop();clearInterval(watch);if(!closed)$('#play').textContent='Lecture'}
   function tick(){if(running)return;paint();if(!closed&&!v.paused)frame=requestAnimationFrame(tick)}
   v.onplay=()=>{cancelAnimationFrame(frame);tick()};v.onseeked=paint;v.onended=stop;
-  seek.oninput=()=>{if(!running)v.currentTime=+seek.value};
-  modal.querySelectorAll('input[name],textarea,select').forEach(e=>e.oninput=()=>{if(e.name==='in'&&!running)v.currentTime=+e.value;v.muted=control('mute').checked;paint()});
+  seek.oninput=()=>{if(!running){stop();v.currentTime=+seek.value}};
+  modal.querySelectorAll('input[name],textarea,select').forEach(e=>e.oninput=()=>{if(!running&&pad)stop();if(e.name==='in'&&!running)v.currentTime=+e.value;v.muted=control('mute').checked;paint()});
   
   function updateCue(){ $('#cueCount').textContent=subs.length?subs.length+' sous-titres · '+subs.filter(t=>t.start<cut().end&&t.end>cut().start).length+' sur la coupe':'Aucun sous-titre';paint() }
   $('#srt').onchange=async e=>{try{let file=e.target.files[0];if(!file)return;if(file.size>1500000)throw Error('SRT trop lourd.');let data=await file.text();if(closed)return;let parsed=subtitles(data);subs=parsed;raw=data;$('#cueEdit').value=raw;updateCue();toast('SRT importé. Les temps sont ceux de la vidéo source.')}catch(err){if(!closed)toast(err.message)}};
@@ -1359,27 +1419,27 @@ const Editor=(()=>{
   $('#clearSubs').onclick=()=>{subs=[];raw='';$('#cueEdit').value='';$('#srt').value='';updateCue()};
   control('in').addEventListener('change',updateCue);control('out').addEventListener('change',updateCue);
   updateCue();
-  $('#play').onclick=async()=>{try{if(!v.paused)return stop();let p=valid();if(v.currentTime<p.start||v.currentTime>=p.end-.02)v.currentTime=p.start;v.muted=p.mute;if(audio)await audio.resume();await v.play();$('#play').textContent='Pause'}catch(e){toast(e.message)}};
-  $('#saveCut').onclick=async()=>{try{let b=clone(s),p=valid(),x=b.clips.find(x=>x.id===c.id);if(JSON.stringify(x.cut)!==JSON.stringify(p))delete x.rendered;x.cut=p;x.duration=+(p.end-p.start).toFixed(2);await save(b,'Montage mémorisé');draw();toast('Réglages mémorisés. Exporte pour obtenir le fichier.')}catch(e){toast(e.message)}};
+  $('#play').onclick=async()=>{try{if(!v.paused)return stop();let p=valid(),mix=extractMix(p);if(v.currentTime<p.start||v.currentTime>=p.end-.02)v.currentTime=p.start;v.muted=p.mute;if(mix)ensureAudio();if(audio)await audio.resume();await v.play();startBed(p,mix);if(!closed)$('#play').textContent='Pause'}catch(e){toast(e.message)}};
+  $('#saveCut').onclick=async()=>{try{if(music.files.length)throw Error('Exporte la copie musicale ou retire la musique pour mémoriser la coupe seule.');let b=clone(s),p=valid(),x=b.clips.find(x=>x.id===c.id);if(JSON.stringify(x.cut)!==JSON.stringify(p))delete x.rendered;x.cut=p;x.duration=+(p.end-p.start).toFixed(2);await save(b,'Montage mémorisé');draw();toast('Réglages mémorisés. Exporte pour obtenir le fichier.')}catch(e){toast(e.message)}};
   const lock=on=>{running=on;modal.querySelectorAll('input,textarea,select,button:not(.x)').forEach(e=>e.disabled=on)};
   $('#mp4').onclick=$('#render').onclick=e=>render(e.currentTarget);
   async function render(trigger,retry=false){
    delete trigger.dataset.result;
    const batch=trigger.dataset.batch==='1',mp4=trigger.id==='mp4',ext=mp4?'mp4':'webm';
    try{
-    let p=valid();if(p.text.length>125)throw Error('Limite le texte à 125 caractères.');
+    let p=valid(),mix=extractMix(p);if(mix&&batch)throw Error('Exporte chaque mixage individuellement.');if(p.text.length>125)throw Error('Limite le texte à 125 caractères.');
     if(!window.MediaRecorder||!canvas.captureStream)throw Error('Export indisponible. Utilise Chrome ou Edge récent.');
     stop();lock(true);$('#renderMsg').textContent=retry?'Reprise du rendu sur cet appareil…':'Export en cours…';
     if(Math.abs(v.currentTime-p.start)>.0001){let done=wait(v,'seeked');v.currentTime=p.start;await done}
     if(v.seeking)await wait(v,'seeked');
     if(closed)return;paint();stream=canvas.captureStream(30);
     // Une source muette ne doit pas recevoir une piste artificielle du graphe audio.
-    const withAudio=!p.mute&&(!!audio||hasAudio(v)!==false);
+    const withAudio=!!mix||!p.mute&&(audio?videoSound:hasAudio(v)!==false);
     if(withAudio){
-     if(!audio){audio=new AudioContext();src=audio.createMediaElementSource(v);dest=audio.createMediaStreamDestination();src.connect(dest);src.connect(audio.destination)}
+     ensureAudio();
      await audio.resume();if(closed)return;for(let t of dest.stream.getAudioTracks())stream.addTrack(t.clone())
     }
-    v.muted=!withAudio;let type=(mp4?[!withAudio?'video/mp4;codecs=avc1.420028':'video/mp4;codecs=avc1.420028,mp4a.40.2','video/mp4;codecs=avc1,mp4a.40.2','video/mp4']:['video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm']).find(t=>MediaRecorder.isTypeSupported(t));
+    v.muted=p.mute||!withAudio;let type=(mp4?[!withAudio?'video/mp4;codecs=avc1.420028':'video/mp4;codecs=avc1.420028,mp4a.40.2','video/mp4;codecs=avc1,mp4a.40.2','video/mp4']:['video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm']).find(t=>MediaRecorder.isTypeSupported(t));
     if(!type)throw Error('Format indisponible sur ce navigateur. Essaie WebM.');
     rec=new MediaRecorder(stream,{mimeType:type,videoBitsPerSecond:p.size==='1080p'?7800000:4500000});let parts=[],failed=false;
     rec.ondataavailable=e=>{if(e.data.size)parts.push(e.data)};
@@ -1405,6 +1465,10 @@ const Editor=(()=>{
        throw Error('Vérifie la durée du rendu.')
       }
       if(withAudio&&details.audio===false)throw Error('Piste audio absente. Relance le rendu ou essaie WebM.');
+      if(mix){
+       eligible();download('Mix-'+fileName,blob);trigger.dataset.result='ok';lock(false);
+       $('#renderMsg').textContent='Copie musicale téléchargée. Relis le son avant utilisation. Le rendu de ta fiche reste inchangé.';return
+      }
       if(!batch){download(fileName,blob);downloaded=true}
       let b=clone(s),x=b.clips.find(x=>x.id===c.id);
       if(!x||x.media!==c.media)throw Error('Fiche modifiée.');
@@ -1418,7 +1482,7 @@ const Editor=(()=>{
     await v.play();
     if(closed)return;
     if(v.paused||v.currentTime>=p.end)throw Error('Lecture interrompue. Relance le rendu.');
-    rec.start(300);renderFrame();
+    rec.start(300);startBed(p,mix);renderFrame();
     if(rec.state==='recording')watch=setInterval(renderFrame,1000/30)
    }catch(e){if(closed)return;trigger.dataset.result='failed';stop();stream?.getTracks().forEach(t=>t.stop());if(!closed){lock(false);toast(e.message)}}
   };
